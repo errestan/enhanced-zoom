@@ -1,0 +1,9 @@
+{
+  "uuid": "enhanced-zoom@errestan.github.io",
+  "name": "Enhanced Zoom",
+  "description": "Keeps the Zoom magnifier following the text cursor when it is at the end of a text field.\n\nFixes caret tracking in Firefox and Chromium web pages, the Activities search and the Run a Command (Alt+F2) dialog. Chromium-based browsers only send caret events when their accessibility support is turned on; see the README.",
+  "shell-version": [
+    "51"
+  ],
+  "url": "https://github.com/errestan/enhanced-zoom"
+}
