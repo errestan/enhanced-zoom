@@ -34,6 +34,23 @@ function getCaretExtents(text) {
     if (prev.width === 0 && prev.height === 0)
         return extents;
 
+    // After a trailing newline the caret is at the start of a new, empty line:
+    // one line below the newline, level with the start of the line above.
+    const prevChar = text.get_string_at_offset(offset - 1,
+        Atspi.TextGranularity.CHAR).content;
+    if (prevChar === '\n') {
+        const line = text.get_string_at_offset(offset - 1,
+            Atspi.TextGranularity.LINE);
+        const lineStart = text.get_character_extents(line.start_offset,
+            Atspi.CoordType.WINDOW);
+        return new Atspi.Rect({
+            x: lineStart.height > 0 ? lineStart.x : prev.x,
+            y: prev.y + prev.height,
+            width: 0,
+            height: prev.height,
+        });
+    }
+
     return new Atspi.Rect({
         x: prev.x + prev.width,
         y: prev.y,
@@ -42,9 +59,42 @@ function getCaretExtents(text) {
     });
 }
 
+const TOPLEVEL_ROLES = new Set([
+    Atspi.Role.APPLICATION,
+    Atspi.Role.FRAME,
+    Atspi.Role.DIALOG,
+    Atspi.Role.WINDOW,
+]);
+
+/**
+ * Return the accessible to check for keyboard focus. In rich-text editors
+ * (contenteditable), Firefox sends caret events from the paragraph holding the
+ * caret, but only the editor itself is focused, so the magnifier would drop
+ * every event. Use the nearest focused, editable ancestor in that case.
+ *
+ * @param {Atspi.Accessible} source the source of the text-caret-moved event
+ * @returns {Atspi.Accessible}
+ */
+function getFocusTarget(source) {
+    if (source.get_state_set().contains(Atspi.StateType.FOCUSED))
+        return source;
+
+    for (let iter = source.get_parent(); iter; iter = iter.get_parent()) {
+        if (TOPLEVEL_ROLES.has(iter.get_role()))
+            break;
+
+        const states = iter.get_state_set();
+        if (states.contains(Atspi.StateType.FOCUSED)) {
+            return states.contains(Atspi.StateType.EDITABLE)
+                ? iter : source;
+        }
+    }
+    return source;
+}
+
 /**
  * Replacement for ZoomRegion._updateCaret(). Identical to GNOME Shell 51,
- * except that it uses getCaretExtents().
+ * except that it uses getCaretExtents() and getFocusTarget().
  *
  * @param {object} region the ZoomRegion
  * @param {Atspi.Event} event the text-caret-moved event
@@ -60,7 +110,8 @@ function updateCaret(region, event, logger) {
         extents = getCaretExtents(text);
         if (!extents)
             return;
-        extents = region._convertExtentsToScreenSpace(text, extents);
+        extents = region._convertExtentsToScreenSpace(
+            getFocusTarget(event.source), extents);
         if (!extents)
             return;
     } catch (e) {

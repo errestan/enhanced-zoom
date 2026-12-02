@@ -12,6 +12,7 @@ to the right of the cursor.
 | Where | Cause | What the extension does |
 |---|---|---|
 | Firefox and Chromium web pages, Firefox URL bar | The browser reports an empty `(0,0 0x0)` rectangle for the position after the last character, and the magnifier ignores it | Uses the right edge of the previous character instead |
+| Firefox rich-text editors (`contenteditable`, as used by many chat and comment boxes) | The caret event comes from the paragraph holding the caret, but only the editor is focused, and the magnifier ignores events from unfocused objects | Checks focus on the editor that contains the paragraph |
 | Activities search, Run a Command (Alt+F2) and other shell entries | Clutter keeps the cursor position at `-1` while you type at the end, so no `text-caret-moved` event is sent ([mutter#3963](https://gitlab.gnome.org/GNOME/mutter/-/work_items/3963), [mutter!4329](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4329)) | Sends the missing event for the focused entry |
 
 ## Chromium-based browsers
@@ -21,15 +22,22 @@ accessibility support switched off unless they find Orca running. The magnifier
 alone does not switch it on, so these browsers send no caret or focus events.
 
 To switch it on, start the browser with `--force-renderer-accessibility=complete`.
-For Brave installed from its RPM, make a user copy of its launcher:
+For Brave installed from its RPM, make user copies of its launchers. Brave
+ships two: `brave-browser.desktop` for the app grid and default-browser setting,
+and a hidden `com.brave.Browser.desktop` used when links open through the
+desktop portal.
 
 ```sh
-sed 's|^Exec=/usr/bin/brave-browser-stable|& --force-renderer-accessibility=complete|' \
-    /usr/share/applications/brave-browser.desktop \
-    > ~/.local/share/applications/brave-browser.desktop
+for f in brave-browser.desktop com.brave.Browser.desktop; do
+    sed 's|^Exec=/usr/bin/brave-browser-stable|& --force-renderer-accessibility=complete|' \
+        "/usr/share/applications/$f" > "$HOME/.local/share/applications/$f"
+done
 ```
 
-Delete that file to undo it. Full accessibility support uses more memory and CPU.
+Quit Brave completely, including any background process, before starting it
+again. Delete the two files to undo it. Because they are copies, they do not pick
+up later changes to Brave's own launchers. Full accessibility support uses more
+memory and CPU.
 
 Even with it switched on, the Chromium address bar still cannot be tracked:
 Chromium reports `(0,0 0x0)` for every position in its own toolbar fields, so
@@ -37,7 +45,7 @@ there is nothing for the magnifier or this extension to use.
 
 ## Known limits
 
-- The position is approximate after a trailing newline and in right-to-left text.
+- The position is approximate in right-to-left text.
 - The extension is not active on the lock screen.
 - GTK 4 single-line entries and multi-line text views have separate tracking
   problems that this extension does not fix.
