@@ -55,6 +55,12 @@ const listener = Atspi.EventListener.new(event => {
     };
     const parent = src.get_parent();
     print(`  states: ${flags(src)}  |  parent: ${parent ? flags(parent) : '-'}`);
+    const chain = [];
+    for (let iter = parent; iter && iter.get_role() !== Atspi.Role.APPLICATION; iter = iter.get_parent()) {
+        const active = iter.get_state_set().contains(Atspi.StateType.ACTIVE);
+        chain.push(`${iter.get_role_name()}${active ? ' ACTIVE' : ''}`);
+    }
+    print(`  ancestors: ${chain.join(' > ')}`);
     for (const o of [offset - 2, offset - 1, offset, offset + 1])
         print(`${o === offset ? '>' : ' '}${charInfo(text, o).slice(1)}`);
 });

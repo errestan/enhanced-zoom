@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Lee
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// updateCaret() is adapted from ZoomRegion._updateCaret() in GNOME Shell's
-// js/ui/magnifier.js (GPL-2.0-or-later).
+// updateCaret() and convertExtentsToScreenSpace() are adapted from
+// ZoomRegion._updateCaret() and ZoomRegion._convertExtentsToScreenSpace() in
+// GNOME Shell's js/ui/magnifier.js (GPL-2.0-or-later).
 
 import Atspi from 'gi://Atspi';
 import Clutter from 'gi://Clutter';
+import St from 'gi://St';
 
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -59,12 +61,66 @@ function getCaretExtents(text) {
     });
 }
 
-const TOPLEVEL_ROLES = new Set([
-    Atspi.Role.APPLICATION,
+// GNOME Shell only accepts FRAME, DIALOG and WINDOW. GTK 3 message dialogs,
+// such as gnome-ssh-askpass, have the ALERT role.
+const WINDOW_ROLES = new Set([
     Atspi.Role.FRAME,
     Atspi.Role.DIALOG,
     Atspi.Role.WINDOW,
+    Atspi.Role.ALERT,
 ]);
+
+/**
+ * Replacement for ZoomRegion._convertExtentsToScreenSpace(). Identical to
+ * GNOME Shell 51, except that it also accepts the window roles missing there.
+ *
+ * @param {Atspi.Accessible} accessible the accessible to check for focus
+ * @param {Atspi.Rect} extents the extents in window coordinates
+ * @returns {Atspi.Rect|null}
+ */
+function convertExtentsToScreenSpace(accessible, extents) {
+    try {
+        let app = null;
+        let parentWindow = null;
+        let iter = accessible;
+        while (iter) {
+            if (iter.get_role() === Atspi.Role.APPLICATION) {
+                app = iter;
+                break;
+            } else if (WINDOW_ROLES.has(iter.get_role())) {
+                parentWindow = iter;
+            }
+            iter = iter.get_parent();
+        }
+
+        // Shell events are already in screen space
+        if (app && app.get_name() === 'gnome-shell')
+            return extents;
+
+        // Only events from the focused widget of the focused window
+        const windowActive = parentWindow &&
+            parentWindow.get_state_set().contains(Atspi.StateType.ACTIVE);
+        const accessibleFocused =
+            accessible.get_state_set().contains(Atspi.StateType.FOCUSED);
+        if (!windowActive || !accessibleFocused)
+            return null;
+    } catch (e) {
+        throw new Error(`Failed to validate parent window: ${e}`);
+    }
+
+    const {focusWindow} = global.display;
+    if (!focusWindow)
+        return null;
+
+    const windowRect = focusWindow.get_client_content_rect();
+    const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+    return new Atspi.Rect({
+        x: windowRect.x + (scaleFactor * extents.x),
+        y: windowRect.y + (scaleFactor * extents.y),
+        width: scaleFactor * extents.width,
+        height: scaleFactor * extents.height,
+    });
+}
 
 /**
  * Return the accessible to check for keyboard focus. In rich-text editors
@@ -80,7 +136,8 @@ function getFocusTarget(source) {
         return source;
 
     for (let iter = source.get_parent(); iter; iter = iter.get_parent()) {
-        if (TOPLEVEL_ROLES.has(iter.get_role()))
+        const role = iter.get_role();
+        if (role === Atspi.Role.APPLICATION || WINDOW_ROLES.has(role))
             break;
 
         const states = iter.get_state_set();
@@ -94,7 +151,8 @@ function getFocusTarget(source) {
 
 /**
  * Replacement for ZoomRegion._updateCaret(). Identical to GNOME Shell 51,
- * except that it uses getCaretExtents() and getFocusTarget().
+ * except that it uses getCaretExtents(), getFocusTarget() and
+ * convertExtentsToScreenSpace().
  *
  * @param {object} region the ZoomRegion
  * @param {Atspi.Event} event the text-caret-moved event
@@ -110,7 +168,7 @@ function updateCaret(region, event, logger) {
         extents = getCaretExtents(text);
         if (!extents)
             return;
-        extents = region._convertExtentsToScreenSpace(
+        extents = convertExtentsToScreenSpace(
             getFocusTarget(event.source), extents);
         if (!extents)
             return;

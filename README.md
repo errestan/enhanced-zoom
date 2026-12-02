@@ -13,6 +13,7 @@ to the right of the cursor.
 |---|---|---|
 | Firefox and Chromium web pages, Firefox URL bar | The browser reports an empty `(0,0 0x0)` rectangle for the position after the last character, and the magnifier ignores it | Uses the right edge of the previous character instead |
 | Firefox rich-text editors (`contenteditable`, as used by many chat and comment boxes) | The caret event comes from the paragraph holding the caret, but only the editor is focused, and the magnifier ignores events from unfocused objects | Checks focus on the editor that contains the paragraph |
+| GTK 3 message dialogs, such as the SSH PIN prompt (`gnome-ssh-askpass`) | The magnifier only accepts text inside frames, dialogs and windows, and GTK 3 gives message dialogs the alert role | Also accepts text inside alerts |
 | Activities search, Run a Command (Alt+F2) and other shell entries | Clutter keeps the cursor position at `-1` while you type at the end, so no `text-caret-moved` event is sent ([mutter#3963](https://gitlab.gnome.org/GNOME/mutter/-/work_items/3963), [mutter!4329](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4329)) | Sends the missing event for the focused entry |
 
 ## Chromium-based browsers
@@ -49,8 +50,9 @@ there is nothing for the magnifier or this extension to use.
 - The extension is not active on the lock screen.
 - GTK 4 single-line entries and multi-line text views have separate tracking
   problems that this extension does not fix.
-- Supports GNOME Shell 51 only. The extension replaces a private magnifier
-  method, so check `ZoomRegion._updateCaret()` in `js/ui/magnifier.js` is
+- Supports GNOME Shell 51 only. The extension replaces private magnifier
+  code, so check `ZoomRegion._updateCaret()` and
+  `ZoomRegion._convertExtentsToScreenSpace()` in `js/ui/magnifier.js` are
   unchanged before adding a new version to `metadata.json`.
 
 ## Install
