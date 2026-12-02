@@ -40,6 +40,24 @@ again. Delete the two files to undo it. Because they are copies, they do not pic
 up later changes to Brave's own launchers. Full accessibility support uses more
 memory and CPU.
 
+Electron apps (Discord, Joplin, Proton Pass and others) are built on Chromium
+and need the same flag. For an app installed from Flathub, copy its launcher
+and add the flag after the app ID. Most Flathub Electron apps pass extra
+arguments through to Electron:
+
+```sh
+app=com.discordapp.Discord
+sed -E "s#^(Exec=.*flatpak run .*) ($app)( |\$)#\1 \2 --force-renderer-accessibility=complete\3#" \
+    "/var/lib/flatpak/exports/share/applications/$app.desktop" \
+    > "$HOME/.local/share/applications/$app.desktop"
+```
+
+For an AppImage, add the flag to the `Exec` line of its launcher.
+
+Setting `ACCESSIBILITY_ENABLED=1` in the environment is not enough: Chromium
+then registers its windows with the accessibility bus but exposes nothing
+inside them.
+
 Even with it switched on, the Chromium address bar still cannot be tracked:
 Chromium reports `(0,0 0x0)` for every position in its own toolbar fields, so
 there is nothing for the magnifier or this extension to use.
