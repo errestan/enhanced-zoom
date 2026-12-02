@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Caret tracking test</title>
+<style>
+  body { font: 16px sans-serif; max-width: 40em; margin: 2em auto; padding: 0 1em; }
+  textarea, [contenteditable] {
+    display: block; box-sizing: border-box; width: 100%; margin: 0.5em 0 2em;
+    font: inherit; padding: 0.5em; border: 1px solid #888;
+  }
+  [contenteditable] { min-height: 6em; }
+</style>
+</head>
+<body>
+<h1>Caret tracking test</h1>
+
+<label for="empty">1. Empty textarea: type a few lines, press Enter at the end, keep typing.</label>
+<textarea id="empty" rows="6"></textarea>
+
+<label for="filled">2. Pre-filled textarea: try the empty middle line, the wrapped line, and the end (after the final newline).</label>
+<textarea id="filled" rows="8">First line
+Second line
+
+Line after an empty line
+This line is long enough to wrap onto the next row of the textarea so the caret can be checked at the soft wrap point.
+</textarea>
+
+<p>3. Rich-text editor (contenteditable), for comparison with the fix:</p>
+<div contenteditable="true"><p>Testing 123</p><p>Trying again</p></div>
+</body>
+</html>
