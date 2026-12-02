@@ -61,6 +61,25 @@ const listener = Atspi.EventListener.new(event => {
         chain.push(`${iter.get_role_name()}${active ? ' ACTIVE' : ''}`);
     }
     print(`  ancestors: ${chain.join(' > ')}`);
+
+    // Compare coordinate types: on Wayland SCREEN usually equals WINDOW
+    let top = src;
+    for (let iter = parent; iter && iter.get_role() !== Atspi.Role.APPLICATION; iter = iter.get_parent())
+        top = iter;
+    const compRect = (acc, type) => {
+        try {
+            return rect(acc.get_component_iface()?.get_extents(type));
+        } catch (e) {
+            return `error: ${e.message}`;
+        }
+    };
+    let caretScreen;
+    try {
+        caretScreen = rect(text.get_character_extents(offset, Atspi.CoordType.SCREEN));
+    } catch (e) {
+        caretScreen = `error: ${e.message}`;
+    }
+    print(`  caret SCREEN ${caretScreen}  |  ${top.get_role_name()} WINDOW ${compRect(top, Atspi.CoordType.WINDOW)} SCREEN ${compRect(top, Atspi.CoordType.SCREEN)}`);
     for (const o of [offset - 2, offset - 1, offset, offset + 1])
         print(`${o === offset ? '>' : ' '}${charInfo(text, o).slice(1)}`);
 });

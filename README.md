@@ -13,6 +13,7 @@ to the right of the cursor.
 |---|---|---|
 | Firefox and Chromium web pages, Firefox URL bar | The browser reports an empty `(0,0 0x0)` rectangle for the position after the last character, and the magnifier ignores it | Uses the right edge of the previous character instead |
 | Firefox rich-text editors (`contenteditable`, as used by many chat and comment boxes) | The caret event comes from the paragraph holding the caret, but only the editor is focused, and the magnifier ignores events from unfocused objects | Checks focus on the editor that contains the paragraph |
+| Chromium-based apps (Brave, Electron apps such as Joplin) | Chromium's window coordinates for page content leave out its title bar, menu bar and shadow, so the magnifier lands above and left of the caret | Uses Chromium's screen coordinates, measured from the window's buffer |
 | GTK 3 message dialogs, such as the SSH PIN prompt (`gnome-ssh-askpass`) | The magnifier only accepts text inside frames, dialogs and windows, and GTK 3 gives message dialogs the alert role | Also accepts text inside alerts |
 | Activities search, Run a Command (Alt+F2) and other shell entries | Clutter keeps the cursor position at `-1` while you type at the end, so no `text-caret-moved` event is sent ([mutter#3963](https://gitlab.gnome.org/GNOME/mutter/-/work_items/3963), [mutter!4329](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4329)) | Sends the missing event for the focused entry |
 
@@ -22,7 +23,7 @@ Chromium, Chrome, Brave and other Chromium-based browsers on Linux keep their
 accessibility support switched off unless they find Orca running. The magnifier
 alone does not switch it on, so these browsers send no caret or focus events.
 
-To switch it on, start the browser with `--force-renderer-accessibility=complete`.
+To switch it on, start the browser with `--force-renderer-accessibility`.
 For Brave installed from its RPM, make user copies of its launchers. Brave
 ships two: `brave-browser.desktop` for the app grid and default-browser setting,
 and a hidden `com.brave.Browser.desktop` used when links open through the
@@ -30,7 +31,7 @@ desktop portal.
 
 ```sh
 for f in brave-browser.desktop com.brave.Browser.desktop; do
-    sed 's|^Exec=/usr/bin/brave-browser-stable|& --force-renderer-accessibility=complete|' \
+    sed 's|^Exec=/usr/bin/brave-browser-stable|& --force-renderer-accessibility|' \
         "/usr/share/applications/$f" > "$HOME/.local/share/applications/$f"
 done
 ```
@@ -47,12 +48,17 @@ arguments through to Electron:
 
 ```sh
 app=com.discordapp.Discord
-sed -E "s#^(Exec=.*flatpak run .*) ($app)( |\$)#\1 \2 --force-renderer-accessibility=complete\3#" \
+sed -E "s#^(Exec=.*flatpak run .*) ($app)( |\$)#\1 \2 --force-renderer-accessibility\3#" \
     "/var/lib/flatpak/exports/share/applications/$app.desktop" \
     > "$HOME/.local/share/applications/$app.desktop"
 ```
 
 For an AppImage, add the flag to the `Exec` line of its launcher.
+
+Use the flag without a value. Some apps check their arguments against a list
+of known flags: Joplin accepts `--force-renderer-accessibility` but rejects
+`--force-renderer-accessibility=complete` as an unknown flag. Without a value,
+Chromium switches on full accessibility support anyway.
 
 Setting `ACCESSIBILITY_ENABLED=1` in the environment is not enough: Chromium
 then registers its windows with the accessibility bus but exposes nothing

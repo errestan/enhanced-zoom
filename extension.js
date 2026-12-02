@@ -18,13 +18,14 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
  * Chromium report an empty 0x0 rectangle there, which the magnifier ignores.
  *
  * @param {Atspi.Text} text the text interface of the focused accessible
+ * @param {Atspi.CoordType} coordType the coordinate system to use
  * @returns {Atspi.Rect|null}
  */
-function getCaretExtents(text) {
+function getCaretExtents(text, coordType) {
     const offset = text.get_caret_offset();
     let extents = null;
     try {
-        extents = text.get_character_extents(offset, Atspi.CoordType.WINDOW);
+        extents = text.get_character_extents(offset, coordType);
     } catch {
         // Some toolkits refuse an offset equal to the text length
     }
@@ -32,7 +33,7 @@ function getCaretExtents(text) {
     if (extents?.height > 0 || offset <= 0)
         return extents;
 
-    const prev = text.get_character_extents(offset - 1, Atspi.CoordType.WINDOW);
+    const prev = text.get_character_extents(offset - 1, coordType);
     if (prev.width === 0 && prev.height === 0)
         return extents;
 
@@ -44,7 +45,7 @@ function getCaretExtents(text) {
         const line = text.get_string_at_offset(offset - 1,
             Atspi.TextGranularity.LINE);
         const lineStart = text.get_character_extents(line.start_offset,
-            Atspi.CoordType.WINDOW);
+            coordType);
         return new Atspi.Rect({
             x: lineStart.height > 0 ? lineStart.x : prev.x,
             y: prev.y + prev.height,
@@ -72,13 +73,16 @@ const WINDOW_ROLES = new Set([
 
 /**
  * Replacement for ZoomRegion._convertExtentsToScreenSpace(). Identical to
- * GNOME Shell 51, except that it also accepts the window roles missing there.
+ * GNOME Shell 51, except that it also accepts the window roles missing there,
+ * and can measure from the window's buffer instead of its content area.
  *
  * @param {Atspi.Accessible} accessible the accessible to check for focus
  * @param {Atspi.Rect} extents the extents in window coordinates
+ * @param {boolean} fromBuffer measure from the top-left of the window's
+ *   buffer (including client-side shadows) instead of its content area
  * @returns {Atspi.Rect|null}
  */
-function convertExtentsToScreenSpace(accessible, extents) {
+function convertExtentsToScreenSpace(accessible, extents, fromBuffer = false) {
     try {
         let app = null;
         let parentWindow = null;
@@ -112,7 +116,9 @@ function convertExtentsToScreenSpace(accessible, extents) {
     if (!focusWindow)
         return null;
 
-    const windowRect = focusWindow.get_client_content_rect();
+    const windowRect = fromBuffer
+        ? focusWindow.get_buffer_rect()
+        : focusWindow.get_client_content_rect();
     const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
     return new Atspi.Rect({
         x: windowRect.x + (scaleFactor * extents.x),
@@ -150,9 +156,63 @@ function getFocusTarget(source) {
 }
 
 /**
+ * @param {Atspi.Accessible} accessible any accessible of the application
+ * @returns {boolean} whether the application is Chromium-based (Chrome,
+ *   Brave, Electron apps)
+ */
+function isChromium(accessible) {
+    try {
+        return accessible.get_toolkit_name() === 'Chromium';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Return the caret extents for a Chromium-based app, relative to the top-left
+ * of its window's buffer. Chromium's WINDOW coordinates for web content leave
+ * out its title bar, menu bar and client-side shadow (22x83 px in Joplin on
+ * Wayland), so the magnifier would land above and left of the caret. Its
+ * SCREEN coordinates are measured from the buffer, shadow included, so use
+ * those relative to the top-level window: on Wayland that window is at 0,0 in
+ * SCREEN coordinates; on X11 it is at its real position. The caller must
+ * then measure from the buffer rect (see convertExtentsToScreenSpace()).
+ *
+ * @param {Atspi.Accessible} source the source of the text-caret-moved event
+ * @param {Atspi.Text} text the text interface of the source
+ * @returns {Atspi.Rect|null}
+ */
+function getChromiumCaretExtents(source, text) {
+    const extents = getCaretExtents(text, Atspi.CoordType.SCREEN);
+    if (!extents)
+        return null;
+
+    let toplevel = null;
+    for (let iter = source; iter; iter = iter.get_parent()) {
+        const role = iter.get_role();
+        if (role === Atspi.Role.APPLICATION)
+            break;
+        if (WINDOW_ROLES.has(role))
+            toplevel = iter;
+    }
+
+    const origin = toplevel?.get_component_iface()?.get_extents(
+        Atspi.CoordType.SCREEN);
+    if (!origin)
+        return extents;
+
+    return new Atspi.Rect({
+        x: extents.x - origin.x,
+        y: extents.y - origin.y,
+        width: extents.width,
+        height: extents.height,
+    });
+}
+
+/**
  * Replacement for ZoomRegion._updateCaret(). Identical to GNOME Shell 51,
- * except that it uses getCaretExtents(), getFocusTarget() and
- * convertExtentsToScreenSpace().
+ * except that it uses getCaretExtents() (or getChromiumCaretExtents()),
+ * getFocusTarget() and convertExtentsToScreenSpace().
  *
  * @param {object} region the ZoomRegion
  * @param {Atspi.Event} event the text-caret-moved event
@@ -165,11 +225,14 @@ function updateCaret(region, event, logger) {
 
     let extents;
     try {
-        extents = getCaretExtents(text);
+        const chromium = isChromium(event.source);
+        extents = chromium
+            ? getChromiumCaretExtents(event.source, text)
+            : getCaretExtents(text, Atspi.CoordType.WINDOW);
         if (!extents)
             return;
         extents = convertExtentsToScreenSpace(
-            getFocusTarget(event.source), extents);
+            getFocusTarget(event.source), extents, chromium);
         if (!extents)
             return;
     } catch (e) {
